@@ -176,6 +176,57 @@ function downloadFile(buffer: ArrayBufferView<ArrayBufferLike>) {
   getAppStores().ga.gtag("event", "download_file_format", { format: app.format.getName() });
 }
 
+function getCombinedFileContent(): string {
+  const { app } = getAppStores();
+  // Main file content (as string)
+  let mainContent = "";
+  const output = app.exportFile();
+  if (output instanceof Uint8Array) {
+    mainContent = new TextDecoder().decode(output);
+  } else if (output instanceof ArrayBuffer) {
+    mainContent = new TextDecoder().decode(new Uint8Array(output));
+  } else if (output && typeof output === 'object' && 'buffer' in output) {
+    mainContent = new TextDecoder().decode(new Uint8Array(output.buffer));
+  } else if (typeof output === 'string') {
+    mainContent = output;
+  }
+
+  // Build aux commands as [(waypoint #, "command"), ...]
+  const auxEntries: string[] = [];
+  for (const entry of app.auxCommands) {
+    // Find the path
+    const path = app.paths.find(p => p.uid === entry.pathUid);
+    if (!path) continue;
+    // Find the index in path.controls (1-based)
+    const controlIdx = path.controls.findIndex(c => {
+      if (entry.type === 'control') return c.uid === path.controls[entry.index - 1]?.uid;
+      // For 'waypoint', treat as control as well (since you said waypoints = control points)
+      return c.uid === path.controls[entry.index - 1]?.uid;
+    });
+    // If not found, fallback to entry.index
+    const idx = controlIdx !== -1 ? controlIdx + 1 : entry.index;
+    // Escape label for quotes
+    const label = entry.label.replace(/"/g, '\"');
+    auxEntries.push(`(${idx}, "${label}")`);
+  }
+  const auxSection = `\n\n# AUX COMMANDS\n[${auxEntries.join(", ")}]
+`;
+  return mainContent + auxSection;
+}
+
+function downloadCombinedFile() {
+  const { app } = getAppStores();
+  const content = getCombinedFileContent();
+  const blob = new Blob([content], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = app.mountingFile.name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(a.href);
+}
+
 async function choiceSave(): Promise<boolean> {
   const { app } = getAppStores();
 
@@ -291,10 +342,7 @@ export async function onDownload(fallback: boolean = false): Promise<boolean> {
 
   if (app.mountingFile.isNameSet === false) return onDownloadAs(fallback);
 
-  const output = exportFile();
-  if (output === undefined) return false;
-
-  downloadFile(output);
+  downloadCombinedFile();
 
   return true;
 }
@@ -303,23 +351,21 @@ export async function onDownload(fallback: boolean = false): Promise<boolean> {
  * @returns true if the file is downloaded, false otherwise
  */
 export async function onDownloadAs(fallback: boolean = false): Promise<boolean> {
-  const output = exportFile();
-  if (output === undefined) return false;
-
+  const { app } = getAppStores();
   if (fallback) {
     if (isBraveBrowser()) {
       return fileNameConfirm(
         'The "File System Access API" is disabled. Falling back to download.',
-        downloadFile.bind(null, output)
+        downloadCombinedFile
       );
     } else {
       return fileNameConfirm(
         "Writing file to the disk is not supported in this browser. Falling back to download.",
-        downloadFile.bind(null, output)
+        downloadCombinedFile
       );
     }
   } else {
-    return fileNameConfirm("", downloadFile.bind(null, output));
+    return fileNameConfirm("", downloadCombinedFile);
   }
 }
 

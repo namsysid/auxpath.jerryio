@@ -211,6 +211,7 @@ const PathPoints = observer((props: { path: Path; fcc: FieldCanvasConverter }) =
   const [modalOpen, setModalOpen] = useState(false);
   const [currentPoint, setCurrentPoint] = useState<Point | null>(null);
   const [inputValue, setInputValue] = useState("");
+  const { app } = getAppStores();
 
   const handleDoubleClick = (point: Point) => {
     console.log("Double-click detected on waypoint:", point);
@@ -232,18 +233,14 @@ const PathPoints = observer((props: { path: Path; fcc: FieldCanvasConverter }) =
   const handleSave = () => {
     if (currentPoint) {
       currentPoint.label = inputValue;
-      console.log("Saving label:", inputValue, "for waypoint at:", currentPoint.x, currentPoint.y);
-      // Save to file (append or update)
-      const data = `Waypoint: (${currentPoint.x}, ${currentPoint.y}) - ${inputValue}\n`;
-      const blob = new Blob([data], { type: "text/plain" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "waypoint_labels.txt";
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      // Add/update aux command entry (waypoint)
+      const index = path.cachedResult.points.findIndex(p => p === currentPoint) + 1; // 1-based
+      app.addOrUpdateAuxCommand({
+        type: 'waypoint',
+        pathUid: path.uid,
+        index,
+        label: inputValue
+      });
     }
     handleModalClose();
   };
@@ -277,37 +274,32 @@ const PathPoints = observer((props: { path: Path; fcc: FieldCanvasConverter }) =
         );
       })}
       {modalOpen && (
-        <div style={{
-          position: "fixed",
-          top: 0,
-          left: 0,
-          width: "100vw",
-          height: "100vh",
-          background: "rgba(0,0,0,0.3)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          zIndex: 9999
-        }}>
+        <div
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            width: "100vw",
+            height: "100vh",
+            background: "rgba(0,0,0,0.3)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 9999
+          }}>
           <div style={{ background: "white", padding: 20, borderRadius: 8 }}>
             <h3>Add label to waypoint</h3>
-            <input 
-              type="text" 
-              value={inputValue} 
+            <input
+              type="text"
+              value={inputValue}
               onChange={handleInputChange}
               style={{ margin: "10px 0", padding: "5px", width: "200px" }}
             />
             <div style={{ marginTop: "10px" }}>
-              <button 
-                onClick={handleSave}
-                style={{ marginRight: "10px", padding: "5px 10px" }}
-              >
+              <button onClick={handleSave} style={{ marginRight: "10px", padding: "5px 10px" }}>
                 Save
               </button>
-              <button 
-                onClick={handleModalClose}
-                style={{ padding: "5px 10px" }}
-              >
+              <button onClick={handleModalClose} style={{ padding: "5px 10px" }}>
                 Cancel
               </button>
             </div>
@@ -330,19 +322,26 @@ const PathSegments = observer((props: { path: Path; fcc: FieldCanvasConverter })
   );
 });
 
-const PathControls = observer((props: { path: Path; fcc: FieldCanvasConverter; onRequestLabelEdit: (control: Control | EndControl) => void }) => {
-  const { path, fcc, onRequestLabelEdit } = props;
+const PathControls = observer(
+  (props: { path: Path; fcc: FieldCanvasConverter; onRequestLabelEdit: (control: Control | EndControl) => void }) => {
+    const { path, fcc, onRequestLabelEdit } = props;
 
-  const controls = path.controls;
-  return (
-    <>
-      {controls.map((cp, cpIdx) => {
-        if (cp.visible === false) return null;
-        return <ControlElement key={cp.uid} {...{ lastControl: controls.length === cpIdx + 1, path, fcc, cp, onRequestLabelEdit }} />;
-      })}
-    </>
-  );
-});
+    const controls = path.controls;
+    return (
+      <>
+        {controls.map((cp, cpIdx) => {
+          if (cp.visible === false) return null;
+          return (
+            <ControlElement
+              key={cp.uid}
+              {...{ lastControl: controls.length === cpIdx + 1, path, fcc, cp, onRequestLabelEdit }}
+            />
+          );
+        })}
+      </>
+    );
+  }
+);
 
 enum TouchAction {
   Start,
@@ -715,17 +714,18 @@ const FieldCanvasElement = observer((props: {}) => {
   const handleControlLabelSave = () => {
     if (currentControl) {
       currentControl.label = controlLabelInput;
-      // Save to file (append or update)
-      const data = `Control Point: (${currentControl.x}, ${currentControl.y}) - ${controlLabelInput}\n`;
-      const blob = new Blob([data], { type: "text/plain" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "control_point_labels.txt";
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      // Add/update aux command entry (control)
+      // Find the path this control belongs to
+      const path = app.paths.find(p => p.controls.includes(currentControl));
+      if (path) {
+        const index = path.controls.findIndex(c => c === currentControl) + 1; // 1-based
+        app.addOrUpdateAuxCommand({
+          type: 'control',
+          pathUid: path.uid,
+          index,
+          label: controlLabelInput
+        });
+      }
     }
     setControlLabelModalOpen(false);
     setCurrentControl(null);
@@ -954,7 +954,12 @@ const FieldCanvasElement = observer((props: {}) => {
                 <PathControls key={path.uid} path={path} fcc={fcc} onRequestLabelEdit={handleRequestLabelEdit} />
               ))}
               {app.gc.showRobot && app.robot.position.visible && (
-                <RobotElement fcc={fcc} pos={app.robot.position} width={app.gc.robotWidth} height={app.gc.robotHeight} />
+                <RobotElement
+                  fcc={fcc}
+                  pos={app.robot.position}
+                  width={app.gc.robotWidth}
+                  height={app.gc.robotHeight}
+                />
               )}
               <Group name="selected-controls" />
               <AreaSelectionElement
@@ -966,18 +971,19 @@ const FieldCanvasElement = observer((props: {}) => {
           </Stage>
         </Box>
         {controlLabelModalOpen && (
-          <div style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            width: "100vw",
-            height: "100vh",
-            background: "rgba(0,0,0,0.3)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 9999
-          }}>
+          <div
+            style={{
+              position: "fixed",
+              top: 0,
+              left: 0,
+              width: "100vw",
+              height: "100vh",
+              background: "rgba(0,0,0,0.3)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 9999
+            }}>
             <div style={{ background: "white", padding: 20, borderRadius: 8 }}>
               <h3>Add label to control point</h3>
               <input
@@ -987,16 +993,10 @@ const FieldCanvasElement = observer((props: {}) => {
                 style={{ margin: "10px 0", padding: "5px", width: "200px" }}
               />
               <div style={{ marginTop: "10px" }}>
-                <button
-                  onClick={handleControlLabelSave}
-                  style={{ marginRight: "10px", padding: "5px 10px" }}
-                >
+                <button onClick={handleControlLabelSave} style={{ marginRight: "10px", padding: "5px 10px" }}>
                   Save
                 </button>
-                <button
-                  onClick={handleControlLabelModalClose}
-                  style={{ padding: "5px 10px" }}
-                >
+                <button onClick={handleControlLabelModalClose} style={{ padding: "5px 10px" }}>
                   Cancel
                 </button>
               </div>

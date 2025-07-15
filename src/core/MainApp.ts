@@ -34,6 +34,14 @@ export const APP_VERSION = new SemVer(APP_VERSION_STRING);
 
 const logger = Logger("App");
 
+// Aux command entry type
+export interface AuxCommandEntry {
+  type: 'waypoint' | 'control';
+  pathUid: string; // To distinguish between paths if needed
+  index: number;   // 1-based index for display
+  label: string;
+}
+
 // observable class
 export class MainApp {
   public format: Format =
@@ -52,6 +60,8 @@ export class MainApp {
   public robot = {
     position: new EndControl(0, 0, 0)
   };
+
+  public auxCommands: AuxCommandEntry[] = [];
 
   readonly history: CommandHistory = new CommandHistory(this);
   readonly fieldEditor = new FieldEditor();
@@ -329,6 +339,19 @@ export class MainApp {
     this.fieldEditor.scale = 1;
   }
 
+  addOrUpdateAuxCommand(entry: AuxCommandEntry) {
+    const idx = this.auxCommands.findIndex(e => e.type === entry.type && e.pathUid === entry.pathUid && e.index === entry.index);
+    if (idx !== -1) {
+      this.auxCommands[idx] = entry;
+    } else {
+      this.auxCommands.push(entry);
+    }
+  }
+
+  clearAuxCommands() {
+    this.auxCommands = [];
+  }
+
   private setFormatAndPaths(format: Format, paths: Path[]): void {
     const purify = DOMPurify();
 
@@ -394,6 +417,7 @@ export class MainApp {
     if (result === false) gc.fieldImage = getDefaultBuiltInFieldImage().getSignatureAndOrigin();
 
     this.setFormatAndPaths(format, paths);
+    this.clearAuxCommands();
   }
 
   exportPDJData(): Record<string, any> {
@@ -410,6 +434,7 @@ export class MainApp {
     this.format = newFormat;
     this.usingUOL = this.gc.uol;
     this.paths = [];
+    this.clearAuxCommands();
   }
 
   /**
