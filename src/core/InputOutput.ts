@@ -185,9 +185,9 @@ function getCombinedFileContent(): string {
     mainContent = new TextDecoder().decode(output);
   } else if (output instanceof ArrayBuffer) {
     mainContent = new TextDecoder().decode(new Uint8Array(output));
-  } else if (output && typeof output === 'object' && 'buffer' in output) {
+  } else if (output && typeof output === "object" && "buffer" in output) {
     mainContent = new TextDecoder().decode(new Uint8Array(output.buffer));
-  } else if (typeof output === 'string') {
+  } else if (typeof output === "string") {
     mainContent = output;
   }
 
@@ -199,15 +199,18 @@ function getCombinedFileContent(): string {
     if (!path) continue;
     // Find the index in path.controls (1-based)
     const controlIdx = path.controls.findIndex(c => {
-      if (entry.type === 'control') return c.uid === path.controls[entry.index - 1]?.uid;
+      if (entry.type === "control") return c.uid === path.controls[entry.index - 1]?.uid;
       // For 'waypoint', treat as control as well (since you said waypoints = control points)
       return c.uid === path.controls[entry.index - 1]?.uid;
     });
     // If not found, fallback to entry.index
     const idx = controlIdx !== -1 ? controlIdx + 1 : entry.index;
-    // Escape label for quotes
-    const label = entry.label.replace(/"/g, '\"');
-    auxEntries.push(`(${idx}, "${label}")`);
+    // Output all labels for this entry
+    for (const label of entry.labels) {
+      // Escape label for quotes
+      const safeLabel = label.replace(/"/g, '"');
+      auxEntries.push(`(${idx}, "${safeLabel}")`);
+    }
   }
   const auxSection = `\n\n# AUX COMMANDS\n[${auxEntries.join(", ")}]
 `;
@@ -217,8 +220,8 @@ function getCombinedFileContent(): string {
 function downloadCombinedFile() {
   const { app } = getAppStores();
   const content = getCombinedFileContent();
-  const blob = new Blob([content], { type: 'text/plain' });
-  const a = document.createElement('a');
+  const blob = new Blob([content], { type: "text/plain" });
+  const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = app.mountingFile.name;
   document.body.appendChild(a);

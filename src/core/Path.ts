@@ -162,7 +162,8 @@ export class SamplePoint extends Vector {
 export class Point extends Vector {
   public isLast: boolean = false;
   public bentRate: number = 0;
-  public label?: string; // Optional label for user text
+  @Expose()
+  public labels?: string[]; // Optional labels for user text
 
   // ALGO: It is possible that the heading is defined and isLast is true but sampleT is not 1.
 
@@ -198,7 +199,8 @@ export class Control extends Vector implements InteractiveEntity {
   @IsBoolean()
   @Expose()
   public visible: boolean = true;
-  public label?: string; // Optional label for user text
+  @Expose()
+  public labels?: string[]; // Optional labels for user text
 
   get name(): string {
     return "Control";
@@ -239,7 +241,8 @@ export class EndControl extends Vector implements InteractiveEntity, CoordinateW
   @ValidateNumber(num => num >= 0 && num < 360)
   @Expose({ name: "heading" })
   public heading_: number = 0;
-  public label?: string; // Optional label for user text
+  @Expose()
+  public labels?: string[]; // Optional labels for user text
 
   get name(): string {
     return "End Control";

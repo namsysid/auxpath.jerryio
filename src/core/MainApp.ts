@@ -36,10 +36,10 @@ const logger = Logger("App");
 
 // Aux command entry type
 export interface AuxCommandEntry {
-  type: 'waypoint' | 'control';
+  type: "waypoint" | "control";
   pathUid: string; // To distinguish between paths if needed
-  index: number;   // 1-based index for display
-  label: string;
+  index: number; // 1-based index for display
+  labels: string[];
 }
 
 // observable class
@@ -340,7 +340,9 @@ export class MainApp {
   }
 
   addOrUpdateAuxCommand(entry: AuxCommandEntry) {
-    const idx = this.auxCommands.findIndex(e => e.type === entry.type && e.pathUid === entry.pathUid && e.index === entry.index);
+    const idx = this.auxCommands.findIndex(
+      e => e.type === entry.type && e.pathUid === entry.pathUid && e.index === entry.index
+    );
     if (idx !== -1) {
       this.auxCommands[idx] = entry;
     } else {

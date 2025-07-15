@@ -210,37 +210,49 @@ const PathPoints = observer((props: { path: Path; fcc: FieldCanvasConverter }) =
   const { path, fcc } = props;
   const [modalOpen, setModalOpen] = useState(false);
   const [currentPoint, setCurrentPoint] = useState<Point | null>(null);
-  const [inputValue, setInputValue] = useState("");
+  const [inputValues, setInputValues] = useState<string[]>([""]);
   const { app } = getAppStores();
 
+  // PathPoints modal logic
   const handleDoubleClick = (point: Point) => {
-    console.log("Double-click detected on waypoint:", point);
     setCurrentPoint(point);
-    setInputValue(point.label || "");
+    setInputValues(Array.isArray(point.labels) ? [...point.labels] : (point.labels ? [point.labels] : [""]));
     setModalOpen(true);
   };
 
   const handleModalClose = () => {
     setModalOpen(false);
     setCurrentPoint(null);
-    setInputValue("");
+    setInputValues([""]);
   };
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setInputValue(e.target.value);
+  const handleInputChange = (i: number, value: string) => {
+    setInputValues(inputs => inputs.map((v, idx) => (idx === i ? value : v)));
+  };
+
+  const handleAddAuxInput = () => {
+    setInputValues(inputs => [...inputs, ""]);
+  };
+
+  const handleRemoveAuxInput = (i: number) => {
+    setInputValues(inputs => inputs.filter((_, idx) => idx !== i));
   };
 
   const handleSave = () => {
     if (currentPoint) {
-      currentPoint.label = inputValue;
-      // Add/update aux command entry (waypoint)
-      const index = path.cachedResult.points.findIndex(p => p === currentPoint) + 1; // 1-based
-      app.addOrUpdateAuxCommand({
-        type: 'waypoint',
-        pathUid: path.uid,
-        index,
-        label: inputValue
-      });
+      // Update the labels array on the point
+      currentPoint.labels = inputValues.filter(s => s.trim() !== "");
+      // Remove all previous aux commands for this waypoint
+      app.auxCommands = app.auxCommands.filter(e => !(e.type === "waypoint" && e.pathUid === path.uid && e.index === path.cachedResult.points.findIndex(p => p === currentPoint) + 1));
+      // Add a single aux command entry for this point
+      if (currentPoint.labels.length > 0) {
+        app.auxCommands.push({
+          type: "waypoint",
+          pathUid: path.uid,
+          index: path.cachedResult.points.findIndex(p => p === currentPoint) + 1,
+          labels: [...currentPoint.labels]
+        });
+      }
     }
     handleModalClose();
   };
@@ -286,15 +298,22 @@ const PathPoints = observer((props: { path: Path; fcc: FieldCanvasConverter }) =
             alignItems: "center",
             justifyContent: "center",
             zIndex: 9999
-          }}>
+          }}
+        >
           <div style={{ background: "white", padding: 20, borderRadius: 8 }}>
-            <h3>Add label to waypoint</h3>
-            <input
-              type="text"
-              value={inputValue}
-              onChange={handleInputChange}
-              style={{ margin: "10px 0", padding: "5px", width: "200px" }}
-            />
+            <h3>Add aux commands to waypoint</h3>
+            {inputValues.map((val, i) => (
+              <div key={i} style={{ display: "flex", alignItems: "center", marginBottom: 8 }}>
+                <input
+                  type="text"
+                  value={val}
+                  onChange={e => handleInputChange(i, e.target.value)}
+                  style={{ margin: "10px 0", padding: "5px", width: "200px" }}
+                />
+                <button onClick={() => handleRemoveAuxInput(i)} style={{ marginLeft: 8 }} disabled={inputValues.length === 1}>-</button>
+              </div>
+            ))}
+            <button onClick={handleAddAuxInput} style={{ marginBottom: 10, padding: "2px 8px" }}>+</button>
             <div style={{ marginTop: "10px" }}>
               <button onClick={handleSave} style={{ marginRight: "10px", padding: "5px 10px" }}>
                 Save
@@ -697,45 +716,55 @@ const FieldCanvasElement = observer((props: {}) => {
 
   // Modal state for control point label editing
   const [controlLabelModalOpen, setControlLabelModalOpen] = useState(false);
-  const [controlLabelInput, setControlLabelInput] = useState("");
+  const [controlLabelInputs, setControlLabelInputs] = useState<string[]>([""]);
   const [currentControl, setCurrentControl] = useState<Control | EndControl | null>(null);
 
   // Callback to trigger modal from ControlElement
   const handleRequestLabelEdit = (control: Control | EndControl) => {
     setCurrentControl(control);
-    setControlLabelInput(control.label || "");
+    setControlLabelInputs(Array.isArray(control.labels) ? [...control.labels] : (control.labels ? [control.labels] : [""]));
     setControlLabelModalOpen(true);
   };
 
-  const handleControlLabelInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setControlLabelInput(e.target.value);
+  const handleControlLabelInputChange = (i: number, value: string) => {
+    setControlLabelInputs(inputs => inputs.map((v, idx) => (idx === i ? value : v)));
+  };
+
+  const handleAddAuxInput = () => {
+    setControlLabelInputs(inputs => [...inputs, ""]);
+  };
+
+  const handleRemoveAuxInput = (i: number) => {
+    setControlLabelInputs(inputs => inputs.filter((_, idx) => idx !== i));
   };
 
   const handleControlLabelSave = () => {
     if (currentControl) {
-      currentControl.label = controlLabelInput;
-      // Add/update aux command entry (control)
-      // Find the path this control belongs to
+      currentControl.labels = controlLabelInputs.filter(s => s.trim() !== "");
+      // Remove all previous aux commands for this control point
       const path = app.paths.find(p => p.controls.includes(currentControl));
       if (path) {
-        const index = path.controls.findIndex(c => c === currentControl) + 1; // 1-based
-        app.addOrUpdateAuxCommand({
-          type: 'control',
-          pathUid: path.uid,
-          index,
-          label: controlLabelInput
-        });
+        const index = path.controls.findIndex(c => c === currentControl) + 1;
+        app.auxCommands = app.auxCommands.filter(e => !(e.type === "control" && e.pathUid === path.uid && e.index === index));
+        if (currentControl.labels.length > 0) {
+          app.auxCommands.push({
+            type: "control",
+            pathUid: path.uid,
+            index,
+            labels: [...currentControl.labels]
+          });
+        }
       }
     }
     setControlLabelModalOpen(false);
     setCurrentControl(null);
-    setControlLabelInput("");
+    setControlLabelInputs([""]);
   };
 
   const handleControlLabelModalClose = () => {
     setControlLabelModalOpen(false);
     setCurrentControl(null);
-    setControlLabelInput("");
+    setControlLabelInputs([""]);
   };
 
   const windowSize = useWindowSize(
@@ -907,11 +936,11 @@ const FieldCanvasElement = observer((props: {}) => {
           getBoundingClientRect: () => {
             const stage = stageRef.current;
             if (stage === null || fieldEditor.tooltipPosition === undefined) return new DOMRect(-200, -200, 0, 0);
-
             return new DOMRect(fieldEditor.tooltipPosition.x, fieldEditor.tooltipPosition.y, 0, 0);
           }
         }
-      }}>
+      }}
+    >
       <>
         <Box>
           <Stage
@@ -930,7 +959,8 @@ const FieldCanvasElement = observer((props: {}) => {
             onMouseUp={action(event => miHandler.onMouseUpStage(event))}
             onMouseLeave={action(onMouseLeaveStage)}
             onDragMove={action(onMouseMoveOrMouseDragOrTouchDragStage)}
-            onDragEnd={action(onDragEndStage)}>
+            onDragEnd={action(onDragEndStage)}
+          >
             <Layer>
               {fieldImage && (
                 <Image
@@ -970,6 +1000,7 @@ const FieldCanvasElement = observer((props: {}) => {
             </Layer>
           </Stage>
         </Box>
+        {/* Control point aux command modal */}
         {controlLabelModalOpen && (
           <div
             style={{
@@ -983,15 +1014,22 @@ const FieldCanvasElement = observer((props: {}) => {
               alignItems: "center",
               justifyContent: "center",
               zIndex: 9999
-            }}>
+            }}
+          >
             <div style={{ background: "white", padding: 20, borderRadius: 8 }}>
-              <h3>Add label to control point</h3>
-              <input
-                type="text"
-                value={controlLabelInput}
-                onChange={handleControlLabelInputChange}
-                style={{ margin: "10px 0", padding: "5px", width: "200px" }}
-              />
+              <h3>Add aux commands to control point</h3>
+              {controlLabelInputs.map((val, i) => (
+                <div key={i} style={{ display: "flex", alignItems: "center", marginBottom: 8 }}>
+                  <input
+                    type="text"
+                    value={val}
+                    onChange={e => handleControlLabelInputChange(i, e.target.value)}
+                    style={{ margin: "10px 0", padding: "5px", width: "200px" }}
+                  />
+                  <button onClick={() => handleRemoveAuxInput(i)} style={{ marginLeft: 8 }} disabled={controlLabelInputs.length === 1}>-</button>
+                </div>
+              ))}
+              <button onClick={handleAddAuxInput} style={{ marginBottom: 10, padding: "2px 8px" }}>+</button>
               <div style={{ marginTop: "10px" }}>
                 <button onClick={handleControlLabelSave} style={{ marginRight: "10px", padding: "5px 10px" }}>
                   Save
