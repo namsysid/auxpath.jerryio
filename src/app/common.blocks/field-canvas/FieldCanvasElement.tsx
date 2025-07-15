@@ -1,10 +1,10 @@
 import { action, makeAutoObservable, makeObservable, observable, reaction } from "mobx";
 import { observer } from "mobx-react-lite";
-import { Control, EndControl, Path, Segment, Vector, isAnyControl } from "@core/Path";
+import { Control, EndControl, Path, Point, Segment, Vector, isAnyControl } from "@core/Path";
 import Konva from "konva";
 import { Circle, Group, Image, Layer, Line, Stage } from "react-konva";
 import { SegmentElement } from "./SegmentElement";
-import React from "react";
+import React, { useState } from "react";
 import useImage from "use-image";
 
 import { ControlElement } from "./ControlElement";
@@ -208,6 +208,45 @@ const MagnetReferenceLine = observer((props: { magnetRef: MagnetReference | unde
 
 const PathPoints = observer((props: { path: Path; fcc: FieldCanvasConverter }) => {
   const { path, fcc } = props;
+  const [modalOpen, setModalOpen] = useState(false);
+  const [currentPoint, setCurrentPoint] = useState<Point | null>(null);
+  const [inputValue, setInputValue] = useState("");
+
+  const handleDoubleClick = (point: Point) => {
+    console.log("Double-click detected on waypoint:", point);
+    setCurrentPoint(point);
+    setInputValue(point.label || "");
+    setModalOpen(true);
+  };
+
+  const handleModalClose = () => {
+    setModalOpen(false);
+    setCurrentPoint(null);
+    setInputValue("");
+  };
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setInputValue(e.target.value);
+  };
+
+  const handleSave = () => {
+    if (currentPoint) {
+      currentPoint.label = inputValue;
+      console.log("Saving label:", inputValue, "for waypoint at:", currentPoint.x, currentPoint.y);
+      // Save to file (append or update)
+      const data = `Waypoint: (${currentPoint.x}, ${currentPoint.y}) - ${inputValue}\n`;
+      const blob = new Blob([data], { type: "text/plain" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "waypoint_labels.txt";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+    handleModalClose();
+  };
 
   const pc = path.pc;
   const speedFrom = pc.speedLimit.from;
@@ -223,8 +262,58 @@ const PathPoints = observer((props: { path: Path; fcc: FieldCanvasConverter }) =
         const percentage = (pointInUOL.speed - speedFrom) / (speedTo - speedFrom || 1);
         // h => hue, s => saturation, l => lightness
         const color = `hsl(${clamp(percentage * 90, -20, 120)}, 70%, 50%)`; // red = min speed, green = max speed
-        return <Circle key={index} x={pointInPx.x} y={pointInPx.y} radius={pointRadius} fill={color} />;
+        return (
+          <Circle
+            key={index}
+            x={pointInPx.x}
+            y={pointInPx.y}
+            radius={pointRadius}
+            fill={color}
+            listening={true}
+            onClick={() => console.log("Single click on waypoint:", index, pointInUOL)}
+            onDblClick={() => handleDoubleClick(pointInUOL)}
+            onDblTap={() => handleDoubleClick(pointInUOL)}
+          />
+        );
       })}
+      {modalOpen && (
+        <div style={{
+          position: "fixed",
+          top: 0,
+          left: 0,
+          width: "100vw",
+          height: "100vh",
+          background: "rgba(0,0,0,0.3)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          zIndex: 9999
+        }}>
+          <div style={{ background: "white", padding: 20, borderRadius: 8 }}>
+            <h3>Add label to waypoint</h3>
+            <input 
+              type="text" 
+              value={inputValue} 
+              onChange={handleInputChange}
+              style={{ margin: "10px 0", padding: "5px", width: "200px" }}
+            />
+            <div style={{ marginTop: "10px" }}>
+              <button 
+                onClick={handleSave}
+                style={{ marginRight: "10px", padding: "5px 10px" }}
+              >
+                Save
+              </button>
+              <button 
+                onClick={handleModalClose}
+                style={{ padding: "5px 10px" }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 });
@@ -241,15 +330,15 @@ const PathSegments = observer((props: { path: Path; fcc: FieldCanvasConverter })
   );
 });
 
-const PathControls = observer((props: { path: Path; fcc: FieldCanvasConverter }) => {
-  const { path, fcc } = props;
+const PathControls = observer((props: { path: Path; fcc: FieldCanvasConverter; onRequestLabelEdit: (control: Control | EndControl) => void }) => {
+  const { path, fcc, onRequestLabelEdit } = props;
 
   const controls = path.controls;
   return (
     <>
       {controls.map((cp, cpIdx) => {
         if (cp.visible === false) return null;
-        return <ControlElement key={cp.uid} {...{ lastControl: controls.length === cpIdx + 1, path, fcc, cp }} />;
+        return <ControlElement key={cp.uid} {...{ lastControl: controls.length === cpIdx + 1, path, fcc, cp, onRequestLabelEdit }} />;
       })}
     </>
   );
@@ -607,6 +696,48 @@ const FieldCanvasElement = observer((props: {}) => {
   const { app, appPreferences } = getAppStores();
   const fieldEditor = app.fieldEditor;
 
+  // Modal state for control point label editing
+  const [controlLabelModalOpen, setControlLabelModalOpen] = useState(false);
+  const [controlLabelInput, setControlLabelInput] = useState("");
+  const [currentControl, setCurrentControl] = useState<Control | EndControl | null>(null);
+
+  // Callback to trigger modal from ControlElement
+  const handleRequestLabelEdit = (control: Control | EndControl) => {
+    setCurrentControl(control);
+    setControlLabelInput(control.label || "");
+    setControlLabelModalOpen(true);
+  };
+
+  const handleControlLabelInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setControlLabelInput(e.target.value);
+  };
+
+  const handleControlLabelSave = () => {
+    if (currentControl) {
+      currentControl.label = controlLabelInput;
+      // Save to file (append or update)
+      const data = `Control Point: (${currentControl.x}, ${currentControl.y}) - ${controlLabelInput}\n`;
+      const blob = new Blob([data], { type: "text/plain" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "control_point_labels.txt";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+    setControlLabelModalOpen(false);
+    setCurrentControl(null);
+    setControlLabelInput("");
+  };
+
+  const handleControlLabelModalClose = () => {
+    setControlLabelModalOpen(false);
+    setCurrentControl(null);
+    setControlLabelInput("");
+  };
+
   const windowSize = useWindowSize(
     action((newSize: Vector, oldSize: Vector) => {
       const ratio = (newSize.y + oldSize.y) / 2 / oldSize.y;
@@ -781,58 +912,98 @@ const FieldCanvasElement = observer((props: {}) => {
           }
         }
       }}>
-      <Box>
-        <Stage
-          className="FieldCanvas"
-          ref={stageRef}
-          width={fcc.widthInPx}
-          height={fcc.heightInPx}
-          scale={new Vector(scale, scale)}
-          offset={offset.subtract(fcc.viewOffset)}
-          draggable
-          style={{ cursor: fieldEditor.isGrabAndMove ? "grab" : "" }}
-          onContextMenu={e => e.evt.preventDefault()}
-          onWheel={action(event => miHandler.onWheelStage(event))}
-          onMouseDown={action(event => miHandler.onMouseDownStage(event))}
-          onMouseMove={action(onMouseMoveOrMouseDragOrTouchDragStage)}
-          onMouseUp={action(event => miHandler.onMouseUpStage(event))}
-          onMouseLeave={action(onMouseLeaveStage)}
-          onDragMove={action(onMouseMoveOrMouseDragOrTouchDragStage)}
-          onDragEnd={action(onDragEndStage)}>
-          <Layer>
-            {fieldImage && (
-              <Image
-                image={fieldImage}
-                offset={new Vector(((fieldImage.width / fieldImage.height) * fcc.heightInPx - fcc.heightInPx) / 2, 0)}
-                width={(fieldImage.width / fieldImage.height) * fcc.heightInPx}
-                height={fcc.heightInPx}
-                onClick={action(onClickFieldImage)}
+      <>
+        <Box>
+          <Stage
+            className="FieldCanvas"
+            ref={stageRef}
+            width={fcc.widthInPx}
+            height={fcc.heightInPx}
+            scale={new Vector(scale, scale)}
+            offset={offset.subtract(fcc.viewOffset)}
+            draggable
+            style={{ cursor: fieldEditor.isGrabAndMove ? "grab" : "" }}
+            onContextMenu={e => e.evt.preventDefault()}
+            onWheel={action(event => miHandler.onWheelStage(event))}
+            onMouseDown={action(event => miHandler.onMouseDownStage(event))}
+            onMouseMove={action(onMouseMoveOrMouseDragOrTouchDragStage)}
+            onMouseUp={action(event => miHandler.onMouseUpStage(event))}
+            onMouseLeave={action(onMouseLeaveStage)}
+            onDragMove={action(onMouseMoveOrMouseDragOrTouchDragStage)}
+            onDragEnd={action(onDragEndStage)}>
+            <Layer>
+              {fieldImage && (
+                <Image
+                  image={fieldImage}
+                  offset={new Vector(((fieldImage.width / fieldImage.height) * fcc.heightInPx - fcc.heightInPx) / 2, 0)}
+                  width={(fieldImage.width / fieldImage.height) * fcc.heightInPx}
+                  height={fcc.heightInPx}
+                  onClick={action(onClickFieldImage)}
+                />
+              )}
+              {fieldEditor.magnet.map((magnetRef, idx) => (
+                <MagnetReferenceLine key={idx} magnetRef={magnetRef} fcc={fcc} />
+              ))}
+              {visiblePaths.map(path => (
+                <PathPoints key={path.uid} path={path} fcc={fcc} />
+              ))}
+              {visiblePaths.map(path => (
+                <PathSegments key={path.uid} path={path} fcc={fcc} />
+              ))}
+              {visiblePaths.map(path => (
+                <PathControls key={path.uid} path={path} fcc={fcc} onRequestLabelEdit={handleRequestLabelEdit} />
+              ))}
+              {app.gc.showRobot && app.robot.position.visible && (
+                <RobotElement fcc={fcc} pos={app.robot.position} width={app.gc.robotWidth} height={app.gc.robotHeight} />
+              )}
+              <Group name="selected-controls" />
+              <AreaSelectionElement
+                from={fieldEditor.areaSelection?.from}
+                to={fieldEditor.areaSelection?.to}
+                animation={tiHandler.keys.length !== 0}
               />
-            )}
-            {fieldEditor.magnet.map((magnetRef, idx) => (
-              <MagnetReferenceLine key={idx} magnetRef={magnetRef} fcc={fcc} />
-            ))}
-            {visiblePaths.map(path => (
-              <PathPoints key={path.uid} path={path} fcc={fcc} />
-            ))}
-            {visiblePaths.map(path => (
-              <PathSegments key={path.uid} path={path} fcc={fcc} />
-            ))}
-            {visiblePaths.map(path => (
-              <PathControls key={path.uid} path={path} fcc={fcc} />
-            ))}
-            {app.gc.showRobot && app.robot.position.visible && (
-              <RobotElement fcc={fcc} pos={app.robot.position} width={app.gc.robotWidth} height={app.gc.robotHeight} />
-            )}
-            <Group name="selected-controls" />
-            <AreaSelectionElement
-              from={fieldEditor.areaSelection?.from}
-              to={fieldEditor.areaSelection?.to}
-              animation={tiHandler.keys.length !== 0}
-            />
-          </Layer>
-        </Stage>
-      </Box>
+            </Layer>
+          </Stage>
+        </Box>
+        {controlLabelModalOpen && (
+          <div style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            width: "100vw",
+            height: "100vh",
+            background: "rgba(0,0,0,0.3)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 9999
+          }}>
+            <div style={{ background: "white", padding: 20, borderRadius: 8 }}>
+              <h3>Add label to control point</h3>
+              <input
+                type="text"
+                value={controlLabelInput}
+                onChange={handleControlLabelInputChange}
+                style={{ margin: "10px 0", padding: "5px", width: "200px" }}
+              />
+              <div style={{ marginTop: "10px" }}>
+                <button
+                  onClick={handleControlLabelSave}
+                  style={{ marginRight: "10px", padding: "5px 10px" }}
+                >
+                  Save
+                </button>
+                <button
+                  onClick={handleControlLabelModalClose}
+                  style={{ padding: "5px 10px" }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </>
     </Padding0Tooltip>
   );
 });

@@ -8,7 +8,7 @@ import { DragControls, RemovePathsAndEndControls, UpdatePathTreeItems } from "@c
 import { getAppStores } from "@core/MainApp";
 import { boundHeading, fromHeadingInDegreeToAngleInRadian, toHeading } from "@core/Calculation";
 import { MagnetReference, magnet } from "@core/Magnet";
-import React from "react";
+import React, { useState } from "react";
 import { TouchEventListener } from "@core/TouchEventListener";
 import { useMobxStorage } from "@core/Hook";
 import { FieldCanvasConverter, isKonvaTouchEvent } from "@core/Canvas";
@@ -18,6 +18,7 @@ export interface ControlElementProps {
   cp: AnyControl;
   path: Path;
   fcc: FieldCanvasConverter;
+  onRequestLabelEdit?: (control: AnyControl) => void;
 }
 
 function getFollowersAndRemaining(
@@ -291,11 +292,17 @@ class TouchInteractiveHandler extends TouchEventListener {
 }
 
 const ControlElement = observer((props: ControlElementProps) => {
-  const { app } = getAppStores();
-
+  const app = getAppStores().app;
+  const { onRequestLabelEdit } = props;
   const variables = useMobxStorage(() => new ControlVariables());
   const tiHandler = useMobxStorage(() => new TouchInteractiveHandler(props, variables));
   tiHandler.props = props;
+
+  const handleDoubleClick = (control: AnyControl) => {
+    if (onRequestLabelEdit) {
+      onRequestLabelEdit(control);
+    }
+  };
 
   function interact(isShiftKey: boolean) {
     variables.posBeforeDrag = props.cp.toVector();
@@ -415,6 +422,8 @@ const ControlElement = observer((props: ControlElementProps) => {
         onDragMove={action(onDragMove)}
         // onDragEnd
         onClick={action(onClickFirstOrLastControlPoint)}
+        onDblClick={() => handleDoubleClick(props.cp)}
+        onDblTap={() => handleDoubleClick(props.cp)}
       />
       {isEndControl && (
         <Line
